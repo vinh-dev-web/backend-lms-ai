@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: badminton-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - DB_HOST=db.jwzqnmdwzkvydhiomlxj.supabase.co
+      - DB_PORT=5432
+      - DB_NAME=postgres
+      - DB_USER=postgres
+      - DB_PASS=Dinhvinh1210
+      - NODE_ENV=development
+      - PORT=5000
+    volumes:
+      - ./src:/app/src
+      - ./package.json:/app/package.json
+    restart: unless-stopped
+    command: npm run dev
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge

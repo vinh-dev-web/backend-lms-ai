@@ -27,7 +27,7 @@ const { Sequelize } = require("sequelize");
 
 // Kết nối đến Xampp localhosst
 
-const sequelize = new Sequelize("badminton_shop", "root", null, {
+const sequelize = new Sequelize("lms-ai", "root", null, {
   host: "localhost",
   dialect: "mysql",
 });

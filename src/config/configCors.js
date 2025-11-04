@@ -2,8 +2,8 @@ const cors = require("cors");
 
 const allowedOrigins = [
   "https://frontend-shop-badminton.vercel.app",
-  "https://0f7469w4-8080.asse.devtunnels.ms", // thêm devtunnel domain hiện tại
-  "http://localhost:3000", // nếu có chạy local frontend
+  "https://0f7469w4-8080.asse.devtunnels.ms",  
+  "http://localhost:3000",  
 ];
 
 const corsOptions = {

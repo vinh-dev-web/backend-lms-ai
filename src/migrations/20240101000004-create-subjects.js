@@ -46,63 +46,6 @@ module.exports = {
         defaultValue: Sequelize.literal("CURRENT_TIMESTAMP"),
       },
     });
-
-    await queryInterface.addIndex("subjects", ["code"], { unique: true });
-    await queryInterface.addIndex("subjects", ["is_active"]);
-
-    // Seed default subjects
-    await queryInterface.bulkInsert("subjects", [
-      {
-        id: Sequelize.literal("uuid_generate_v4()"),
-        name: "Toán học",
-        code: "MATH",
-        description: "Môn Toán học THCS & THPT",
-        color: "#FF5733",
-        is_active: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      },
-      {
-        id: Sequelize.literal("uuid_generate_v4()"),
-        name: "Vật lý",
-        code: "PHYS",
-        description: "Môn Vật lý THCS & THPT",
-        color: "#3498DB",
-        is_active: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      },
-      {
-        id: Sequelize.literal("uuid_generate_v4()"),
-        name: "Hóa học",
-        code: "CHEM",
-        description: "Môn Hóa học THCS & THPT",
-        color: "#2ECC71",
-        is_active: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      },
-      {
-        id: Sequelize.literal("uuid_generate_v4()"),
-        name: "Tin học",
-        code: "INFO",
-        description: "Môn Tin học & Lập trình",
-        color: "#9B59B6",
-        is_active: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      },
-      {
-        id: Sequelize.literal("uuid_generate_v4()"),
-        name: "Tiếng Anh",
-        code: "ENG",
-        description: "Môn Tiếng Anh",
-        color: "#E74C3C",
-        is_active: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      },
-    ]);
   },
 
   async down(queryInterface, Sequelize) {

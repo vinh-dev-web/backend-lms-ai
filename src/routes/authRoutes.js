@@ -5,26 +5,27 @@ const {
   registerLimiter,
   loginLimiter,
 } = require("../middleware/rateLimitingMiddleware");
+const { verifyToken } = require("../middleware/authMiddleware");
 const {
   validateRegister,
   validateLogin,
 } = require("../middleware/validateRequest");
 const passport = require("../config/passport.config");
 
-router.post("/login", loginLimiter, validateLogin, authController.loginUser);
+router.post("/login", authController.loginUser);
+router.post("/register", authController.registerUser);
+router.post("/refresh-token", authController.refreshToken);
+router.post("/forgot-password", authController.requestPasswordReset);
+router.post("/reset-password", authController.resetPassword);
 
-router.post(
-  "/register",
-  registerLimiter,
-  validateRegister,
-  authController.registerUser
-);
+// OAuth routes
 router.get(
   "/google",
   passport.authenticate("google", {
     scope: ["profile", "email"],
   })
 );
+
 router.get(
   "/google/callback",
   passport.authenticate("google", {
@@ -33,6 +34,7 @@ router.get(
   }),
   authController.googleOAuthCallback
 );
+
 router.get(
   "/facebook",
   passport.authenticate("facebook", {
@@ -48,4 +50,10 @@ router.get(
   }),
   authController.facebookCallback
 );
+
+router.use(verifyToken);
+router.get("/profile", authController.getProfile);
+router.post("/change-password", authController.changePassword);
+router.post("/logout", authController.logout);
+
 module.exports = router;

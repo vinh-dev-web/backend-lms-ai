@@ -1,115 +1,51 @@
-// routes/userRoutes.js
 const express = require("express");
 const router = express.Router();
 const userController = require("../controllers/userController");
-const { verifyToken, requireAdmin } = require("../middleware/authMiddleware");
-
-/**
- * @route   GET /api/v1/users
- * @desc    Lấy danh sách tất cả users
- * @access  Private/Admin
- */
-router.get(
-  "/get-all-users",
+const {
   verifyToken,
   requireAdmin,
-  userController.getAllUser
-);
+  requireRoles,
+} = require("../middleware/authMiddleware");
 
-/**
- * @route   GET /api/v1/users/deleted
- * @desc    Lấy danh sách users đã xóa (soft delete)
- * @access  Private/Admin
- */
-router.get(
-  "/get-user-soft-deleted",
-  verifyToken,
-  requireAdmin,
-  userController.getUserSoftDeleted
-);
+// Protect all routes
+router.use(verifyToken);
 
-/**
- * @route   GET /api/v1/users/:id
- * @desc    Lấy thông tin user theo ID
- * @access  Private/Admin
- */
-router.get(
-  "/get-user-by-id",
-  verifyToken,
-  requireAdmin,
-  userController.getUserById
-);
+// Get all users (Admin only)
+router.get("/", requireAdmin, userController.getAllUsers);
 
-/**
- * @route   POST /api/v1/users
- * @desc    Tạo user mới
- * @access  Private/Admin
- */
+// Get user by ID
+router.get("/:id", userController.getUserById);
+
+// Create user (Admin only)
+router.post("/", requireAdmin, userController.createUser);
+
+// Update user
+router.put("/:id", userController.updateUser);
+
+// Delete user (Admin only)
+router.delete("/:id", requireAdmin, userController.deleteUser);
+
+// Toggle user status (Admin only)
+router.patch("/:id/status", requireAdmin, userController.toggleUserStatus);
+
+// Get students by class
+router.get("/class/:classId/students", userController.getStudentsByClass);
+
+// Get teachers by school
+router.get("/school/:schoolId/teachers", userController.getTeachersBySchool);
+
+// Assign student to class (Admin/Teacher)
 router.post(
-  "/create-user",
-  verifyToken,
-  requireAdmin,
-  userController.addNewUser
+  "/class/assign",
+  requireRoles("admin", "teacher"),
+  userController.assignStudentToClass
 );
 
-/**
- * @route   PUT /api/v1/users/:id
- * @desc    Cập nhật thông tin user
- * @access  Private/Admin
- */
-router.put(
-  "/update-user/:id",
-  verifyToken,
-  requireAdmin,
-  userController.updateUser
-);
-
-/**
- * @route   DELETE /api/v1/users/:id/soft
- * @desc    Xóa mềm user
- * @access  Private/Admin
- */
+// Remove student from class (Admin/Teacher)
 router.delete(
-  "/soft-delete-user",
-  verifyToken,
-  requireAdmin,
-  userController.softDeleteUser
-);
-
-/**
- * @route   DELETE /api/v1/users/:id/hard
- * @desc    Xóa vĩnh viễn user
- * @access  Private/Admin
- */
-router.delete(
-  "/hard-delete-user",
-  verifyToken,
-  requireAdmin,
-  userController.hardDeleteUser
-);
-
-/**
- * @route   DELETE /api/v1/users/bulk-delete
- * @desc    Xóa nhiều users cùng lúc
- * @access  Private/Admin
- */
-router.delete(
-  "/bulk-hard-delete",
-  verifyToken,
-  requireAdmin,
-  userController.bulkHardDeleteUser
-);
-
-/**
- * @route   PATCH /api/v1/users/:id/restore
- * @desc    Khôi phục user đã xóa
- * @access  Private/Admin
- */
-router.patch(
-  "/restore-user",
-  verifyToken,
-  requireAdmin,
-  userController.restoreUser
+  "/class/:classId/student/:studentId",
+  requireRoles("admin", "teacher"),
+  userController.removeStudentFromClass
 );
 
 module.exports = router;

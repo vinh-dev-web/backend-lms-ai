@@ -47,55 +47,40 @@ const deleteOldAvatar = (avatarPath) => {
 
 const getAllUserService = async (query = {}) => {
   try {
-    const {
-      page,
-      limit,
-      search = "",
-      role = "",
-      sortBy = "created_at",
-      sortOrder = "DESC",
-    } = query;
+    const { page, limit, search, role, schoolId, isActive } = query;
 
     const offset = (page - 1) * limit;
 
     const whereCondition = {};
-
+    if (role) whereCondition.role = role;
+    if (schoolId) whereCondition.school_id = schoolId;
+    if (isActive !== undefined) whereCondition.is_active;
     if (search) {
-      whereCondition[Op.or] = [
-        {
-          fullName: { [Op.like]: `%${search}%` },
-        },
-        {
-          email: { [Op.like]: `%${search}%` },
-        },
-        {
-          phone_number: { [Op.like]: `%${search}%` },
-        },
+      where[Op.or] = [
+        { full_name: { [Op.like]: `%${search}%` } },
+        { email: { [Op.like]: `%${search}%` } },
+        { student_code: { [Op.like]: `%${search}%` } },
+        { teacher_code: { [Op.like]: `%${search}%` } },
       ];
-    }
-    if (role) {
-      whereCondition.role = role;
     }
 
     const { count, rows } = await db.User.findAndCountAll({
-      where: whereCondition,
+      whereCondition,
+      limit: parseInt(limit),
+      offset,
+      attributes: { exclude: ["password", "deleted_at"] },
       include: [
         {
-          model: db.UserAddress,
-          as: "addresses",
-          where: { is_default: true },
-          required: false,
+          model: db.School,
+          as: "school",
+          attributes: ["id", "name", "code"],
         },
       ],
-      order: [[sortBy, sortOrder.toUpperCase()]],
-      limit: parseInt(limit),
-      offset: parseInt(offset),
-      attributes: { exclude: ["password"] },
+      order: [["created_at", "DESC"]],
     });
-
     return {
       code: 0,
-      message: "Lấy danh sách khách hàng thành công",
+      message: "Lấy danh sách người dùng thành công",
       data: {
         users: rows,
         pagination: {
@@ -110,480 +95,374 @@ const getAllUserService = async (query = {}) => {
     console.error("Error getting users:", error);
     return {
       code: -1,
-      message: "Lỗi server khi lấy danh sách khách hàng",
+      message: "Lỗi khi lấy danh sách người dùng",
     };
   }
 };
 
-const getUserByIDService = async (id) => {
+const getUserByIDService = async (userId) => {
   try {
-    const user = await db.User.findByPk(id, {
+    const user = await db.User.findByPk(userId, {
+      attributes: {
+        exclude: ["password", "deleted_at"],
+      },
       include: [
         {
-          model: db.UserAddress,
-          as: "addresses",
-          order: [
-            ["is_default", "DESC"],
-            ["created_at", "DESC"],
+          model: db.School,
+          as: "school",
+          attributes: ["id", "name", "type", "code"],
+        },
+        {
+          model: db.ClassStudent,
+          as: "classes",
+          where: { status: "active" },
+          require: false,
+          include: [
+            {
+              model: db.Class,
+              as: "class",
+              attributes: ["id", "name", "grade"],
+            },
           ],
         },
       ],
-      attributes: { exclude: ["password"] },
     });
     if (!user) {
-      return {
-        code: -1,
-        message: "Không tìm thấy khách hàng",
-      };
+      return { code: -1, message: "Không tìm thấy người dùng" };
     }
-
     return {
       code: 0,
-      message: "Lấy thông tin khách hàng thành công",
-      data: user,
+      message: "Lấy thông tin người dùng thành công",
+      data: { user },
     };
   } catch (error) {
-    console.log("Error get user by id", error);
+    console.log("Error get user by id service:", error);
     return {
       code: -1,
-      message: "Lỗi server khi lấy thông tin chi tiết khách hàng",
+      message: "Lỗi khi lấy thông tin người dùng",
     };
   }
 };
-const addNewUserService = async (userData) => {
+const createUserService = async (data) => {
   try {
-    const { fullName, email, password, phone_number, role, avatar } = userData;
-    console.log("userData", userData);
-
-    if (!fullName || !email || !password) {
-      return {
-        code: -1,
-        message: "Vui lòng cung cấp các thông tin quan trọng",
-      };
-    }
-
-    //Check email đã tồn tại chưa
     const existingUser = await db.User.findOne({
-      where: { email },
+      where: { email: data.email },
     });
     if (existingUser) {
       return {
-        code: -2,
+        code: -1,
         message: "Email đã tồn tại, vui lòng sử dụng email khác",
       };
     }
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
-
-    let avatarPath = null;
-    if (avatar && avatar.startsWith("data:image")) {
-      try {
-        // Tạo tên file từ email hoặc fullName
-        const sanitizedName = (email || fullName)
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, "-")
-          .substring(0, 20);
-        avatarPath = await saveImageBase64(
-          avatar,
-          `avatar-${sanitizedName}.jpg`
-        );
-      } catch (error) {
-        console.error("Error saving avatar:", error);
-        // Tiếp tục tạo user mà không có avatar
+    if (data.studentCode) {
+      const existingStudentCode = await db.User.findOne({
+        where: { student_code: data.studentCode },
+      });
+      if (!existingStudentCode) {
+        return {
+          code: -1,
+          message: "Mã học sinh đã tồn tại",
+        };
       }
     }
+    if (data.teacherCode) {
+      const existingTeacherCode = await db.User.findOne({
+        where: { teacher_code: data.teacherCode },
+      });
+      if (existingTeacherCode) {
+        return {
+          code: -1,
+          message: "Mã giáo viên đã tồn tại",
+        };
+      }
+    }
+    const hashedPassword = await bcrypt.hash(data.password, saltRounds);
 
     const newUser = await db.User.create({
-      fullName,
-      email,
+      email: data.email,
       password: hashedPassword,
-      phone_number,
-      role,
-      avatar: avatarPath,
+      full_name: data.fullName,
+      role: data.role,
+      school_id: data.schoolId,
+      student_code: data.studentCode,
+      teacher_code: data.teacherCode,
+      phone_number: data.phoneNumber,
+      date_of_birth: data.dateOfBirth,
+      address: data.address,
+      city: data.city,
+      district: data.district,
+      parent_name: data.parentName,
+      parent_phone: data.parentPhone,
+      is_active: true,
     });
-
-    const userResponse = {
-      id: newUser.id,
-      fullName: newUser.fullName,
-      email: newUser.email,
-      phone_number: newUser.phone_number,
-      role: newUser.role,
-      avatar: newUser.avatar,
-      created_at: newUser.created_at,
-      updated_at: newUser.updated_at,
-    };
-
+    const responseUser = newUser.toJSON();
+    delete responseUser.password;
     return {
       code: 0,
-      message: "Tạo khách hàng thành công",
-      data: userResponse,
+      message: "Tạo người dùng thành công",
+      data: { user: responseUser },
     };
   } catch (error) {
-    console.log("Error create user", error);
+    console.log("Error create user service:", error);
     return {
       code: -1,
-      message: "Lỗi server khi tạo khách hàng khách hàng",
+      message: "Lỗi khi tạo người dùng",
     };
   }
 };
 
 const updateUserService = async (id, userData) => {
   try {
-    const { fullName, email, phone_number, role, avatar, password } = userData;
-
     const user = await db.User.findByPk(id);
     if (!user) {
       return {
         code: -1,
-        message: "Không tìm thấy khách hàng",
+        message: "Không tìm thấy người dùng ",
       };
     }
 
-    //Check email trùng lặp
-
-    if (email && email !== user.email) {
-      const existingUser = await db.User.findOne({
-        where: { email, id: { [Op.ne]: id } },
+    if (userData.email && userData.email !== user.email) {
+      const existingEmail = await db.User.findOne({
+        where: { email: userData.email },
       });
-
-      if (existingUser) {
+      if (existingEmail) {
         return {
-          code: -2,
-          message: "Email đã được sử dụng bởi người khác",
+          code: -1,
+          message: "Email đã tồn tại",
         };
       }
     }
-
-    const updateData = {};
-    if (fullName !== undefined) updateData.fullName = fullName;
-    if (email !== undefined) updateData.email = email;
-    if (phone_number !== undefined) updateData.phone_number = phone_number;
-    if (role !== undefined) updateData.role = role;
-    if (avatar !== undefined) {
-      if (avatar && avatar.startsWith("data:image")) {
-        try {
-          // Xóa avatar cũ nếu có
-          if (user.avatar) {
-            deleteOldAvatar(user.avatar);
-          }
-
-          // Lưu avatar mới
-          const sanitizedName = (
-            email ||
-            user.email ||
-            fullName ||
-            user.fullName
-          )
-            .toLowerCase()
-            .replace(/[^a-z0-9]/g, "-")
-            .substring(0, 20);
-
-          const newAvatarPath = await saveImageBase64(
-            avatar,
-            `avatar-${sanitizedName}.jpg`
-          );
-          updateData.avatar = newAvatarPath;
-        } catch (error) {
-          console.error("Error updating avatar:", error);
-          // Không cập nhật avatar nếu có lỗi
-        }
-      } else if (avatar === null || avatar === "") {
-        // Xóa avatar nếu được set thành null hoặc empty
-        if (user.avatar) {
-          deleteOldAvatar(user.avatar);
-        }
-        updateData.avatar = null;
-      } else {
-        // Giữ nguyên nếu avatar là đường dẫn hiện tại
-        updateData.avatar = avatar;
+    const allowedFields = [
+      "full_name",
+      "phone_number",
+      "date_of_birth",
+      "address",
+      "city",
+      "district",
+      "avatar",
+      "bio",
+      "parent_name",
+      "parent_phone",
+    ];
+    allowedFields.forEach((field) => {
+      if (!userData[field] !== undefined) {
+        user[field] = userData[field];
       }
-    }
-
-    if (password) {
-      updateData.password = await bcrypt.hash(password, saltRounds);
-    }
-    await db.User.update(updateData, {
-      where: { id },
     });
-
-    //Lấy tt user
-
-    const updatedUser = await db.User.findByPk(id, {
-      attributes: { exclude: ["password"] },
-    });
-
+    await user.save();
+    const responseUser = user.JSON();
+    delete responseUser.password;
     return {
       code: 0,
-      message: "Cập nhật khách hàng thành công",
-      data: updatedUser,
+      message: "Cập nhật người dùng thành công",
+      data: { user: responseUser },
     };
   } catch (error) {
     console.log("Error server update user service", error);
     return {
       code: -1,
-      message: "Lỗi server khi cập nhật khách hàng",
+      message: "Lỗi server khi cập nhật người dùng",
     };
   }
 };
 
-const softDeleteUserService = async (id) => {
+const deleteUser = async (userId) => {
   try {
-    const user = await db.User.findByPk(id);
+    const user = await db.User.findByPk(userId);
     if (!user) {
       return {
         code: -1,
-        message: "Không tìm thấy khách hàng để xoá",
+        message: "Không tìm thấy người dùng để xoá",
       };
     }
     await user.destroy();
-
     return {
       code: 0,
-      message: "Xoá khách hàng thành công",
+      message: "Xoá người dùng thành công ",
     };
   } catch (error) {
-    console.log("Error server soft delete user service", error);
+    console.log("Error service delete user", error);
     return {
       code: -1,
-      message: "Lỗi server khi xoá khách hàng",
+      message: "Lỗi server khi xoá người dùng",
     };
   }
 };
-const hardDeleteUserService = async (id) => {
+
+const toggleUserStatusService = async (userId, active) => {
   try {
-    const user = await db.User.findByPk(id, { paranoid: false });
+    const user = await db.User.findByPk(userId);
     if (!user) {
       return {
         code: -1,
-        message: "Không tìm thấy khách hàng để xoá",
+        message: "Không tìm thấy người dùng",
       };
     }
-    if (user.avatar) {
-      deleteOldAvatar(user.avatar);
-    }
-    await user.destroy({ force: true });
-
+    user.is_active = active;
     return {
       code: 0,
-      message: "Xoá vĩnh viễn khách hàng thành công",
+      message: active
+        ? "Kích hoạt người dùng thành công"
+        : "Vô hiệu hoá người dùng thành công",
+      data: { user },
     };
   } catch (error) {
-    console.log("Error server hard delete user service", error);
+    console.log("Error toggle user status service", error);
     return {
       code: -1,
-      message: "Lỗi server khi xoá vĩnh viễn khách hàng",
+      message: "Lỗi server khi thay đổi trạng thái người dùng",
     };
   }
 };
-const restoreUserService = async (id) => {
+const getStudentsByClassIdService = async (classId) => {
   try {
-    console.log("id", id);
-    const user = await db.User.findByPk(id, { paranoid: false });
-    console.log("user to restore", user);
-
-    if (!user) {
-      return {
-        code: -1,
-        message: "Không tìm thấy khách hàng để khôi phục",
-      };
-    }
-    if (!user.deleted_at) {
-      return {
-        code: -2,
-        message: "Khách hàng này chưa bị xoá",
-      };
-    }
-    await user.restore();
-
-    return {
-      code: 0,
-      message: "Khôi phục khách hàng thành công",
-      data: await db.User.findByPk(id, {
-        attributes: { exclude: ["password"] },
-      }),
-    };
-  } catch (error) {
-    console.log("Error server restore user service", error);
-    return {
-      code: -1,
-      message: "Lỗi server khi khôi phục khách hàng",
-    };
-  }
-};
-
-const getUserSoftDeletedService = async (query) => {
-  try {
-    const {
-      page,
-      limit,
-      search = "",
-      role = "",
-      sortBy = "deleted_at",
-      sortOrder = "DESC",
-    } = query;
-    console.log("check query", query);
-
-    const offset = (page - 1) * limit;
-
-    const whereCondition = {
-      deleted_at: { [Op.not]: null },
-    };
-
-    if (search) {
-      whereCondition[Op.or] = [
-        {
-          fullName: { [Op.like]: `%${search}%` },
-        },
-        {
-          email: { [Op.like]: `%${search}%` },
-        },
-        {
-          phone_number: { [Op.like]: `%${search}%` },
-        },
-      ];
-    }
-    if (role) {
-      whereCondition.role = role;
-    }
-
-    const { count, rows } = await db.User.findAndCountAll({
-      where: whereCondition,
+    const studentsClass = await db.ClassStudent.findAll({
+      where: { class_id: classId, status: "active" },
       include: [
         {
-          model: db.UserAddress,
-          as: "addresses",
-          where: { is_default: true },
-          required: false,
+          model: db.User,
+          as: "student",
+          attributes: { exclude: ["password", "deleted_at"] },
         },
       ],
-      order: [[sortBy, sortOrder.toUpperCase()]],
-      limit: parseInt(limit),
-      offset: parseInt(offset),
-      attributes: { exclude: ["password"] },
-      paranoid: false,
+      order: [["role_number", "ASC"]],
+    });
+    const students = studentsClass.map((cs) => cs.student);
+    return {
+      code: 0,
+      message: "Lấy danh sách học sinh theo lớp thành công!",
+    };
+  } catch (error) {}
+};
+const getTeachersBySchoolService = async (schoolId) => {
+  try {
+    const teachers = await db.User.findAll({
+      where: {
+        school_id: schoolId,
+        role: "teacher",
+        is_active: true,
+      },
+      attributes: { exclude: ["password", "deleted_at"] },
+      order: [["full_name", "ASC"]],
     });
 
     return {
       code: 0,
-      message: "Lấy danh sách khách hàng đã xoá thành công",
-      data: {
-        users: rows,
-        pagination: {
-          currentPage: parseInt(page),
-          totalPages: Math.ceil(count / limit),
-          totalItems: count,
-          itemsPerPage: parseInt(limit),
-        },
-      },
+      message: "Lấy danh sách giáo viên thành công",
+      data: { teachers },
     };
   } catch (error) {
-    console.error("Error getting users:", error);
+    console.log("Error get teachers by school service:", error);
     return {
       code: -1,
-      message: "Lỗi server khi lấy danh sách khách hàng đã xoá",
+      message: "Lỗi khi lấy danh sách giáo viên",
+    };
+  }
+};
+const assignStudentToClassService = async (studentId, classId, rollNumber) => {
+  try {
+    const student = await db.User.findByPk(studentId);
+    if (!student || student.role !== "student") {
+      return {
+        code: -1,
+        message: "Học sinh không tồn tại",
+      };
+    }
+
+    const classInfo = await db.Class.findByPk(classId);
+    if (!classInfo) {
+      return {
+        code: -1,
+        message: "Lớp học không tồn tại",
+      };
+    }
+
+    const existing = await db.ClassStudent.findOne({
+      where: {
+        student_id: studentId,
+        class_id: classId,
+        status: "active",
+      },
+    });
+
+    if (existing) {
+      return {
+        code: -1,
+        message: "Học sinh đã có trong lớp này",
+      };
+    }
+
+    if (classInfo.current_students >= classInfo.max_students) {
+      return {
+        code: -1,
+        message: "Lớp đã đầy",
+      };
+    }
+
+    const classStudent = await db.ClassStudent.create({
+      student_id: studentId,
+      class_id: classId,
+      roll_number: rollNumber,
+      status: "active",
+    });
+
+    await classInfo.increment("current_students");
+
+    return {
+      code: 0,
+      message: "Thêm học sinh vào lớp thành công",
+      data: { classStudent },
+    };
+  } catch (error) {
+    console.log("Error assign student to class service:", error);
+    return {
+      code: -1,
+      message: "Lỗi khi thêm học sinh vào lớp",
     };
   }
 };
 
-const bulkHardDeleteUserService = async (userIds) => {
+const removeStudentFromClassService = async (studentId, classId) => {
   try {
-    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
-      return {
-        code: -1,
-        message: "Vui lòng cung cấp danh sách ID người dùng cần xóa",
-      };
-    }
-
-    const validUserIds = userIds.filter((id) => id && !isNaN(id));
-
-    if (validUserIds.length === 0) {
-      return {
-        code: -1,
-        message: "Không có ID hợp lệ để xóa",
-      };
-    }
-
-    const usersToDelete = await db.User.findAll({
+    const classStudent = await db.ClassStudent.findOne({
       where: {
-        id: {
-          [Op.in]: validUserIds,
-        },
+        student_id: studentId,
+        class_id: classId,
+        status: "active",
       },
-      paranoid: false, // Bao gồm cả user đã bị soft delete
-      attributes: ["id", "fullName", "email", "avatar"],
     });
 
-    if (usersToDelete.length === 0) {
+    if (!classStudent) {
       return {
         code: -1,
-        message: "Không tìm thấy người dùng nào để xóa",
+        message: "Không tìm thấy học sinh trong lớp",
       };
     }
 
-    const deleteResults = {
-      successful: [],
-      failed: [],
-    };
+    classStudent.status = "transferred";
+    classStudent.left_at = new Date();
+    await classStudent.save();
 
-    for (const user of usersToDelete) {
-      try {
-        if (user.avatar) {
-          deleteOldAvatar(user.avatar);
-        }
-
-        // Xóa vĩnh viễn user
-        await user.destroy({ force: true });
-
-        deleteResults.successful.push({
-          id: user.id,
-          name: user.fullName,
-          email: user.email,
-        });
-      } catch (error) {
-        console.error(`Error deleting user ${user.id}:`, error);
-        deleteResults.failed.push({
-          id: user.id,
-          name: user.fullName,
-          email: user.email,
-          error: error.message,
-        });
-      }
-    }
-
-    const totalRequested = validUserIds.length;
-    const totalFound = usersToDelete.length;
-    const totalDeleted = deleteResults.successful.length;
-    const totalFailed = deleteResults.failed.length;
+    const classInfo = await db.Class.findByPk(classId);
+    await classInfo.decrement("current_students");
 
     return {
       code: 0,
-      message: `Xóa vĩnh viễn thành công ${totalDeleted}/${totalFound} người dùng`,
-      data: {
-        summary: {
-          totalRequested,
-          totalFound,
-          totalDeleted,
-          totalFailed,
-          notFound: totalRequested - totalFound,
-        },
-        results: deleteResults,
-      },
+      message: "Xóa học sinh khỏi lớp thành công",
     };
   } catch (error) {
-    console.error("Error in bulk hard delete user service:", error);
+    console.log("Error remove student from class service:", error);
     return {
       code: -1,
-      message: "Lỗi server khi xóa vĩnh viễn nhiều người dùng",
+      message: "Lỗi khi xóa học sinh khỏi lớp",
     };
   }
 };
 module.exports = {
   getAllUserService,
-  addNewUserService,
+  assignStudentToClassService,
   getUserByIDService,
   updateUserService,
-  softDeleteUserService,
-  hardDeleteUserService,
-  restoreUserService,
-  getUserSoftDeletedService,
-  bulkHardDeleteUserService,
+  getTeachersBySchoolService,
+  removeStudentFromClassService,
 };
